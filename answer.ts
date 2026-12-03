@@ -9,8 +9,52 @@ export function finalAnswer(messages: readonly Message[], parts: (messageID: str
   return messages
     .toReversed()
     .filter((message) => message.role === "assistant")
-    .map((message) => ({ messageID: message.id, partIDs: answerParts(parts(message.id)) }))
-    .find((answer) => answer.partIDs.length > 0)
+    .map((message) => ({
+      messageID: message.id,
+      parts: answerParts(parts(message.id)).map((partID) => ({ messageID: message.id, partID })),
+    }))
+    .find((answer) => answer.parts.length > 0)
+}
+
+export type PartRef = { messageID: string; partID: string }
+
+/**
+ * What to read when a word is clicked: the text from the clicked part to the end of its turn.
+ * When the part is in its message's answer (the text after its last tool call), reading
+ * starts at the answer's first part, so the cached audio is reused.
+ * V2 starts a new assistant message after every tool call, so a turn's text is spread
+ * over several messages and reading only the clicked one would stop at the next tool call.
+ */
+export function answerFrom(
+  messages: readonly Message[],
+  parts: (messageID: string) => readonly Part[],
+  spot: PartRef,
+) {
+  const start = messages.findIndex((message) => message.id === spot.messageID)
+  const turn = start < 0 ? [] : messages.slice(start, start + 1 + nextUser(messages.slice(start + 1)))
+  return {
+    messageID: spot.messageID,
+    parts: turn
+      .filter((message) => message.role === "assistant")
+      .flatMap((message) => {
+        const all = parts(message.id)
+        return all
+          .slice(message.id === spot.messageID ? firstFrom(all, spot.partID) : 0)
+          .filter(isAnswerText)
+          .map((part) => ({ messageID: message.id, partID: part.id }))
+      }),
+  }
+}
+
+function firstFrom(parts: readonly Part[], partID: string) {
+  const answer = answerParts(parts)
+  const first = answer.includes(partID) ? answer[0] : partID
+  return Math.max(0, parts.findIndex((part) => part.id === first))
+}
+
+function nextUser(messages: readonly Message[]) {
+  const index = messages.findIndex((message) => message.role === "user")
+  return index < 0 ? messages.length : index
 }
 
 /**

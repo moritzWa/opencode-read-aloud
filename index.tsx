@@ -4,7 +4,7 @@ import { RGBA, type KeyEvent, type MarkdownRenderable, type Renderable } from "@
 import { createBindingLookup } from "@opentui/keymap/extras"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createSignal, Show } from "solid-js"
-import { answerParts, finalAnswer, inReading, isAnswerText, resumes } from "./answer"
+import { answerFrom, finalAnswer, inReading, isAnswerText, resumes, type PartRef } from "./answer"
 import { pieces } from "./language"
 import { notifyReadAloud } from "./agentview"
 import { remote } from "./media"
@@ -160,12 +160,12 @@ const tui = (async (api, options) => {
     await start(from)
   }
 
-  function scriptOf(answer: { messageID: string; partIDs: string[] }) {
-    const segments = answer.partIDs.flatMap((partID) =>
-      (blocks(viewOf(partID, answer.messageID)) ?? []).map((block, index) => ({
+  function scriptOf(answer: { parts: PartRef[] }) {
+    const segments = answer.parts.flatMap((ref) =>
+      (blocks(viewOf(ref.partID, ref.messageID)) ?? []).map((block, index) => ({
         ...block,
-        partID,
-        messageID: answer.messageID,
+        partID: ref.partID,
+        messageID: ref.messageID,
         index,
       })),
     )
@@ -201,7 +201,7 @@ const tui = (async (api, options) => {
     if (await prefetch(script.text, script.blocks, undefined, rate())) prefetched = ""
   }
 
-  async function open(answer: { sessionID: string; messageID: string; partIDs: string[] }, spot?: Spot) {
+  async function open(answer: { sessionID: string; messageID: string; parts: PartRef[] }, spot?: Spot) {
     const began = performance.now()
     stop()
     const attempt = opening
@@ -572,22 +572,10 @@ function currentAnswer(api: TuiPluginApi) {
   return answer && { sessionID, ...answer }
 }
 
-/**
- * What to read when a word is clicked: the clicked message's answer when the word
- * is in it, so the cached audio is reused, otherwise its text from that part on.
- */
 function answerAt(api: TuiPluginApi, spot: Spot) {
   const sessionID = routeSession(api)
   if (!sessionID) return
-  const parts = api.state.part(spot.messageID)
-  const answer = answerParts(parts)
-  const partIDs = answer.includes(spot.partID)
-    ? answer
-    : parts
-        .slice(parts.findIndex((part) => part.id === spot.partID))
-        .filter(isAnswerText)
-        .map((part) => part.id)
-  return { sessionID, messageID: spot.messageID, partIDs }
+  return { sessionID, ...answerFrom(api.state.session.messages(sessionID), api.state.part, spot) }
 }
 
 /** Start time of the first spoken word at or after the picked spot, waiting for it to stream in. */

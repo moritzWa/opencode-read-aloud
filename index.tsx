@@ -3,7 +3,7 @@ import type { TuiPlugin, TuiPluginApi } from "@opencode-ai/plugin/tui"
 import { RGBA, type KeyEvent, type MarkdownRenderable, type Renderable } from "@opentui/core"
 import { createBindingLookup } from "@opentui/keymap/extras"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createSignal, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { answerFrom, finalAnswer, inReading, isAnswerText, resumes, type PartRef } from "./answer"
 import { pieces } from "./language"
 import { notifyReadAloud } from "./agentview"
@@ -495,7 +495,7 @@ const tui = (async (api, options) => {
       [SLOTS[placement]](_ctx: unknown, props: { session_id: string }) {
         // A bare Show here would make the slot host re-run on every status change.
         return (
-          <box>
+          <box flexShrink={0}>
             <Show when={status() !== "idle" && sessionID() === props.session_id}>
               <Controls
                 api={api}
@@ -523,6 +523,13 @@ const tui = (async (api, options) => {
   })
 }) satisfies TuiPlugin
 
+/** Columns the footer controls occupy, so other footer badges can leave them room. */
+function footerReserved() {
+  const key = Symbol.for("opencode.footer.reserved")
+  const store = globalThis as unknown as Record<symbol, ReturnType<typeof createSignal<number>>>
+  return (store[key] ??= createSignal(0))
+}
+
 function Controls(props: {
   api: TuiPluginApi
   status: Status
@@ -536,22 +543,29 @@ function Controls(props: {
   // The prompt row has no room to spare on a narrow terminal, so only the
   // essentials stay; the palette commands still cover the rest.
   const full = () => dimensions().width >= COMPACT_BELOW
+  const toggle = () => (props.status === "playing" ? "pause" : props.status === "loading" ? "loading..." : "play")
+  const rate = () => props.rate.toFixed(2).replace(/0$/, "") + "x"
+  createEffect(() => {
+    const parts = full() ? [toggle(), "-", rate(), "+", "stop"] : [toggle(), rate()]
+    footerReserved()[1](parts.join(" ").length + 1)
+  })
+  onCleanup(() => footerReserved()[1](0))
   return (
     <box flexDirection="row" gap={1} flexShrink={0}>
-      <text fg={theme().accent} onMouseUp={props.onToggle}>
-        {props.status === "playing" ? "pause" : props.status === "loading" ? "loading..." : "play"}
+      <text fg={theme().accent} wrapMode="none" flexShrink={0} onMouseUp={props.onToggle}>
+        {toggle()}
       </text>
       <Show when={full()}>
-        <text fg={theme().textMuted} onMouseUp={() => props.onSpeed(-STEP)}>
+        <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={() => props.onSpeed(-STEP)}>
           -
         </text>
       </Show>
-      <text fg={theme().text}>{props.rate.toFixed(2).replace(/0$/, "")}x</text>
+      <text fg={theme().text} wrapMode="none" flexShrink={0}>{rate()}</text>
       <Show when={full()}>
-        <text fg={theme().textMuted} onMouseUp={() => props.onSpeed(STEP)}>
+        <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={() => props.onSpeed(STEP)}>
           +
         </text>
-        <text fg={theme().textMuted} onMouseUp={props.onStop}>
+        <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={props.onStop}>
           stop
         </text>
       </Show>

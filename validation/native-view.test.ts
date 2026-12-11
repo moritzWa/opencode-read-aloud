@@ -177,3 +177,65 @@ test.skipIf(!("blocks" in MarkdownRenderable.prototype))(
     }
   },
 );
+
+test.skipIf(!("blocks" in MarkdownRenderable.prototype))(
+  "native highlights keep a mouse selection visible and darker where they overlap",
+  async () => {
+    const setup = await createTestRenderer({ width: 40, height: 6, remote: true });
+    const selection = RGBA.fromHex("#dcdcff");
+    setup.renderer.setSelectionColors(selection, RGBA.fromHex("#000000"));
+    const syntax = SyntaxStyle.fromStyles(
+      { default: { fg: "#ffffff" } },
+      setup.renderer.nativeScene,
+    );
+    const view = new MarkdownRenderable(setup.renderer, {
+      content: "Alpha beta gamma delta epsilon zeta",
+      syntaxStyle: syntax,
+      width: 40,
+    });
+    setup.renderer.root.add(view);
+    try {
+      await setup.renderOnce();
+      const node = blocks(view)![0].node;
+      const colors = {
+        background: RGBA.fromHex("#ffffff"),
+        primary: RGBA.fromHex("#111111"),
+        sentence: RGBA.fromHex("#eeeeff"),
+        word: RGBA.fromHex("#c9c9ff"),
+      };
+      // The word is "gamma" (cells 11-15); the sentence is the whole block.
+      show(node, { start: 0, end: 35 }, { start: 11, end: 16 }, colors);
+      // Select "beta gamma delta" (cells 6-21).
+      await setup.mockMouse.drag(node.x + 6, node.y, node.x + 21, node.y);
+      await setup.renderOnce();
+      await setup.renderOnce();
+      expect(node.getSelectedText()).toBe("beta gamma delta");
+      const row = setup.captureSpans().lines[node.y].spans;
+      const at = (column: number) => {
+        let start = 0;
+        return row.find((span) => (start += span.text.length) > column)!.bg.toInts();
+      };
+      const darker = (a: number[], b: number[]) => a[0] < b[0] && a[1] < b[1];
+      const sentence = colors.sentence.toInts();
+      const word = colors.word.toInts();
+      const chosen = selection.toInts();
+      // Outside the selection the highlights are untouched.
+      expect(at(2)).toEqual(sentence);
+      expect(at(30)).toEqual(sentence);
+      // Selected sentence text is darker than the plain selection, and so is the spoken word.
+      expect(darker(at(8), chosen)).toBe(true);
+      expect(darker(at(12), chosen)).toBe(true);
+      // The word stays distinguishable inside the selection.
+      expect(darker(at(12), at(8))).toBe(true);
+      // Repeated frames do not keep darkening it.
+      const first = at(12);
+      await setup.renderOnce();
+      await setup.renderOnce();
+      expect(setup.captureSpans().lines[node.y].spans.find((span) => span.text.includes("gamma"))!.bg.toInts()).toEqual(first);
+      expect(first).not.toEqual(word);
+    } finally {
+      clear();
+      setup.renderer.destroy();
+    }
+  },
+);

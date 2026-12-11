@@ -5,6 +5,8 @@ import { tableText } from "./script";
 type Leaf = Renderable & {
   plainText: string;
   lineInfo: { lineStartCols: number[]; lineWidthCols: number[] };
+  hasSelection?(): boolean;
+  getSelection?(): { start: number; end: number } | null;
 };
 type NativeMarkdown = MarkdownRenderable & {
   blocks: readonly { kind: string; renderable?: Renderable }[];
@@ -16,6 +18,11 @@ type Frame = {
   height: number;
   withBuffers<T>(callback: (cells: { width: number; bg: Uint16Array }) => T): T;
 };
+
+// A highlighted cell under the mouse selection keeps the selection's own color,
+// darkened so the selection stays visible against the lavender highlight.
+const SELECTED_SENTENCE = 0.88;
+const SELECTED_WORD = 0.74;
 
 export function nativeMarkdown(node: Renderable): node is NativeMarkdown {
   return (
@@ -111,6 +118,8 @@ export function nativeShow(
       clip.right = Math.min(clip.right, viewport.x + viewport.width);
       clip.bottom = Math.min(clip.bottom, viewport.y + viewport.height);
     }
+    // Selection offsets are in display cells, with a line break counting as one.
+    const selection = leaf.hasSelection?.() ? leaf.getSelection?.() : undefined;
     let column = 0;
     for (const item of new Intl.Segmenter().segment(text)) {
       const width = item.segment === "\n" ? 1 : Bun.stringWidth(item.segment);
@@ -126,10 +135,18 @@ export function nativeShow(
             ? palette.sentence
             : undefined;
       if (bg && item.segment !== "\n" && y >= clip.top && y < clip.bottom) {
+        const selected = selection && column >= selection.start && column < selection.end;
         buffer.withBuffers((cells) => {
           for (let offset = 0; offset < width; offset++) {
             if (x + offset < clip.left || x + offset >= clip.right) continue;
-            cells.bg.set(bg.buffer, (y * cells.width + x + offset) * 4);
+            const at = (y * cells.width + x + offset) * 4;
+            // No selection color on the cell means nothing to keep.
+            if (!selected || !cells.bg[at + 3]) {
+              cells.bg.set(bg.buffer, at);
+              continue;
+            }
+            const factor = bg === palette.word ? SELECTED_WORD : SELECTED_SENTENCE;
+            for (let channel = 0; channel < 3; channel++) cells.bg[at + channel] *= factor;
           }
         });
       }

@@ -13,7 +13,9 @@ export function adapt(context) {
     const current = context.ui.router.current()
     return { name: current.type, params: current.type === "session" ? { sessionID: current.sessionID } : {} }
   }
+  // Internal memory/system and execution records are not user-turn boundaries.
   const messages = (sessionID) => context.data.session.message.list(sessionID)
+    .filter((message) => message.type === "assistant" || message.type === "user")
   const findMessage = (messageID) => {
     const current = context.ui.router.current()
     if (current.type === "session") {

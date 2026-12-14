@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { SyntaxStyle } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { adapt, findNode } from "../v2-compat.js"
+import { answerFrom } from "../answer"
 import { blocks, markdowns, show, clear, transcript } from "../view"
 import { RGBA, type CodeRenderable, type Renderable } from "@opentui/core"
 
@@ -35,6 +36,33 @@ test("V2 stable content indices distinguish identical answers and preserve real 
     clear()
     output.renderer.destroy()
   }
+})
+
+test("V2 reading crosses internal memory updates but stops at a real user message", () => {
+  const messages = [
+    { id: "a1", type: "assistant", content: [{ type: "text", text: "I’ll restore the missing details." }] },
+    { id: "memory", type: "system", text: "Instructions updated: api/memory.index" },
+    { id: "a2", type: "assistant", content: [{ type: "text", text: "Here are the restored details and the final summary." }] },
+    { id: "idle", type: "idle" },
+    { id: "interrupted", type: "interrupted" },
+    { id: "failed", type: "error" },
+    { id: "u2", type: "user", text: "tldr" },
+    { id: "a3", type: "assistant", content: [{ type: "text", text: "Short summary." }] },
+  ]
+  const bridge = adapt({
+    options: { legacyKV: {} },
+    storage: { store: () => [{}, () => {}] },
+    ui: { router: { current: () => ({ type: "session", sessionID: "s1" }) } },
+    data: { session: { message: {
+      list: () => messages,
+      get: (_sessionID: string, id: string) => messages.find((message) => message.id === id),
+    } } },
+  })
+  expect(bridge.api.state.session.messages("s1").map((message: { id: string }) => message.id)).toEqual(["a1", "a2", "u2", "a3"])
+  expect(answerFrom(bridge.api.state.session.messages("s1"), bridge.api.state.part, { messageID: "a1", partID: "0" }).parts).toEqual([
+    { messageID: "a1", partID: "0" },
+    { messageID: "a2", partID: "0" },
+  ])
 })
 
 test("V2 adapter maps native slots, keymap fallthrough, options, events and disposal", async () => {

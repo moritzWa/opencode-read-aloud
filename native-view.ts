@@ -77,6 +77,19 @@ export function nativeOffset(node: Renderable, x: number, y: number) {
   return text.length;
 }
 
+/** Screen row of a character in a prose or code block, if the block is one of ours. */
+export function nativeRow(node: Renderable, offset: number) {
+  const text = leaves.get(node);
+  if (text === undefined) return;
+  let column = 0;
+  for (const item of new Intl.Segmenter().segment(text)) {
+    if (item.index >= offset) break;
+    column += item.segment === "\n" ? 1 : Bun.stringWidth(item.segment);
+  }
+  const row = (node as Leaf).lineInfo.lineStartCols.findLastIndex((start) => start <= column);
+  return node.y + Math.max(row, 0);
+}
+
 export function nativeClear() {
   cleanup?.();
   cleanup = undefined;

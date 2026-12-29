@@ -30,6 +30,7 @@
     "index.tsx",
     "tui.js",
     "answer.ts",
+    "follow.ts",
     "agentview.ts",
     "player.ts",
     "language.ts",

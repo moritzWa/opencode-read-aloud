@@ -69,6 +69,13 @@ function isTable(node: unknown): node is TextTableRenderable {
   return Array.isArray(value?.content) && "columnWidthMode" in (value as object)
 }
 
+type Transcript = Renderable & {
+  scrollBy(delta: number): void
+  scrollTop: number
+  scrollHeight: number
+  viewport: Renderable
+}
+
 // The transcript is the only scrollbox that sticks to the bottom.
 function isTranscript(node: any) {
   return typeof node?.scrollBy === "function" &&
@@ -76,7 +83,7 @@ function isTranscript(node: any) {
       (node.stickyScroll === true && node.stickyStart === "bottom"))
 }
 
-export function transcript(root: Renderable): (Renderable & { scrollBy(delta: number): void }) | undefined {
+export function transcript(root: Renderable): Transcript | undefined {
   if (!root || root.isDestroyed) return
   if (isTranscript(root)) return root as any
   for (const child of children(root)) {
@@ -241,15 +248,6 @@ function align(raw: string, plain: string, rawAt: number) {
     } else at++
   }
   return Math.min(index, plain.length)
-}
-
-/** Scrolls the transcript just enough to bring `node` on screen. */
-export function reveal(root: Renderable, node: Renderable) {
-  const scroll = transcript(root)
-  if (!scroll || node.isDestroyed) return
-  const top = node.y - scroll.y
-  if (top >= 0 && top + Math.min(node.height, scroll.height) <= scroll.height) return
-  scroll.scrollBy(top - 1)
 }
 
 // Terminals report no click count, so a double-click is two plain releases close

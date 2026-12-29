@@ -22,6 +22,8 @@ const POLICY = "language-v4-eld"
 // Audio decoded and waiting for this long without a frame reaching the speakers means the
 // output is dead, as after the default device switches to AirPods under a running engine.
 const STALL_MS = 2500
+// Long enough that seeking or moving to the next piece reuses the running engine.
+const RELEASE_MS = 10_000
 // A speech request with no response headers, or no new bytes, for this long has hung.
 const HEADERS_MS = 20_000
 const IDLE_MS = 30_000
@@ -134,6 +136,27 @@ function resetAudio() {
   audio = undefined
   device = undefined
 }
+
+// A started engine keeps the output device open, which holds AirPods awake and drains them.
+export function idleRelease(release: () => void, delay: number) {
+  const users = new Set<symbol>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return () => {
+    const user = Symbol()
+    users.add(user)
+    clearTimeout(timer)
+    return () => {
+      if (!users.delete(user) || users.size) return
+      timer = setTimeout(release, delay)
+      timer.unref()
+    }
+  }
+}
+
+const useOutput = idleRelease(() => {
+  resetAudio()
+  log("engine-released")
+}, RELEASE_MS)
 
 function defaultDevice(engine: Audio) {
   try {
@@ -484,6 +507,7 @@ async function attempt(source: Clip, from: number, rate: number): Promise<Playba
   const { stderr, fed } = transport
   log("render-start", { prepared: !!cached, from, rate })
   // No engine is opened during pre-rendering. Only the encoded FLAC waits in memory.
+  const unused = useOutput()
   const opening = output()?.playStream(transport.body, {
     format: "flac",
     buffer: { startupMs: 60, resumeMs: 80, capacityMs: 2000 },
@@ -516,12 +540,14 @@ async function attempt(source: Clip, from: number, rate: number): Promise<Playba
       () => {},
     )
     resetAudio()
+    unused()
     throw new Wedged("The audio output did not start playing")
   }
   if (!stream) {
     const errors = await Promise.race([stderr, Bun.sleep(500).then(() => "")])
     transport.stop()
     if (errors) log("ffmpeg-stderr", { from: Number(from.toFixed(2)), stderr: errors.slice(-500) })
+    unused()
     throw new Wedged("The audio did not start playing")
   }
   const position = () => {
@@ -552,6 +578,7 @@ async function attempt(source: Clip, from: number, rate: number): Promise<Playba
     try {
       stream.dispose()
     } catch {}
+    unused()
   }
   return {
     position,

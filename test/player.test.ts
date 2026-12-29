@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createServer as createNetServer } from "node:net"
 import { createServer } from "node:http"
-import { pieces, post } from "../player"
+import { idleRelease, pieces, post } from "../player"
 
 test("splits a long answer into growing pieces that end on sentences and cover it exactly", () => {
   const text = Array.from({ length: 120 }, (_, index) => `Sentence number ${index} says a little more.`).join(" ")
@@ -76,4 +76,22 @@ test("retries once on a fresh connection when the server dropped the first one",
   } finally {
     server.close()
   }
+})
+
+test("releases the audio output only once nothing has played for a while", async () => {
+  let released = 0
+  const use = idleRelease(() => released++, 20)
+  const first = use()
+  const second = use()
+  first()
+  first()
+  await Bun.sleep(50)
+  expect(released).toBe(0)
+  second()
+  const third = use()
+  await Bun.sleep(50)
+  expect(released).toBe(0)
+  third()
+  await Bun.sleep(50)
+  expect(released).toBe(1)
 })

@@ -5,12 +5,13 @@ import { createBindingLookup } from "@opentui/keymap/extras"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { answerFrom, finalAnswer, inReading, isAnswerText, resumes, type PartRef } from "./answer"
+import { follower } from "./follow"
 import { pieces } from "./language"
 import { notifyReadAloud } from "./agentview"
 import { remote } from "./media"
 import { clearPrepared, configure, load, log, play, prefetch, warm, type Clip, type Playback } from "./player"
 import { build, source, wordAt, type Script } from "./script"
-import { blocks, clear, markdowns, pick, reveal, show, transcript, type Block, type Spot } from "./view"
+import { blocks, clear, markdowns, pick, show, transcript, type Block, type Spot } from "./view"
 
 const id = "opencode-read-aloud"
 
@@ -71,7 +72,6 @@ type Reading = {
   clip: Clip
   position: number
   word: number
-  node?: Renderable
   playback?: Playback
   timer?: ReturnType<typeof setInterval>
   // The output gets a fresh engine on its first two stalls; a third ends the reading.
@@ -114,6 +114,11 @@ const tui = (async (api, options) => {
   const sentence = typeof highlight.sentence === "string" ? RGBA.fromHex(highlight.sentence) : undefined
   const word = typeof highlight.word === "string" ? RGBA.fromHex(highlight.word) : undefined
   const colors = () => ({ background: api.theme.current.background, primary: api.theme.current.primary, sentence, word })
+
+  const follow = follower(
+    () => api.renderer.root,
+    () => api.theme.current,
+  )
 
   /** The rendered markdown of a text part, found by its content since the host does not label it. */
   function viewOf(partID: string, messageID: string) {
@@ -288,6 +293,7 @@ const tui = (async (api, options) => {
     }
     reading.position = reading.playback.position()
     halt(reading)
+    follow.hide()
     setStatus("paused")
   }
 
@@ -306,6 +312,7 @@ const tui = (async (api, options) => {
     }
     current = undefined
     clear()
+    follow.reset()
     setStatus("idle")
   }
 
@@ -317,8 +324,8 @@ const tui = (async (api, options) => {
     halt(reading)
     reading.position = 0
     reading.word = -1
-    reading.node = undefined
     clear()
+    follow.reset()
     setStatus("paused")
   }
 
@@ -341,19 +348,18 @@ const tui = (async (api, options) => {
   function tick(reading: Reading) {
     if (!reading.playback) return
     const index = wordAt(reading.script, reading.clip.starts, reading.playback.position())
-    if (index < 0 || index === reading.word) return
-    reading.word = index
+    if (index < 0) return
     const word = reading.script.words[index]
     const sentence =
       reading.script.sentences.find((range) => range.start <= word.start && word.end <= range.end) ?? word
     const target = source(reading.script, word)
     const segment = reading.segments[target.segment]
     const node = resolve(segment)
-    if (!node) return
-    show(node, source(reading.script, sentence), target, colors(), segment.table)
-    if (reading.node === node) return
-    reading.node = node
-    reveal(api.renderer.root, node)
+    if (!node || routeSession(api) !== reading.sessionID || api.ui.dialog.open) return follow.hide()
+    if (index !== reading.word) show(node, source(reading.script, sentence), target, colors(), segment.table)
+    reading.word = index
+    // Every tick, not only on a new word: the user can scroll while one is being spoken.
+    follow.update({ node, offset: target.start })
   }
 
   /** Markdown may rebuild its blocks (a theme change does); look the node up again when it has. */

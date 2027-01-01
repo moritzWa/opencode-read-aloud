@@ -94,7 +94,7 @@ test("V2 adapter maps native slots, keymap fallthrough, options, events and disp
   bridge.api.kv.set("speech_speed", 2)
   expect(bridge.api.kv.get("speech_speed", 1.7)).toBe(2)
   bridge.api.slots.register({ slots: { session_prompt_right: () => null, session_prompt_footer: () => null } })
-  expect(registrations.map((claim) => claim.append)).toEqual(["session.composer.right", "prompt.footer"])
+  expect(registrations.map(({ render, ...placement }) => placement)).toEqual([{ append: "session.composer.right" }, { after: "prompt.footer" }])
   bridge.api.keymap.registerLayer({ commands: [{ name: "speech.toggle", run: () => true }, { name: "fallthrough", run: () => false }], bindings: [{ key: "ctrl+s", cmd: "speech.toggle" }] })
   expect(layers[0].commands[0].bind).toBe("ctrl+s")
   expect(layers[0].commands[0].run()).toBeUndefined()

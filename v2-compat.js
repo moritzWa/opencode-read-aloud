@@ -36,6 +36,7 @@ export function adapt(context) {
     textMuted: context.theme.text.muted,
     error: context.theme.text.feedback.error.base,
     success: context.theme.text.feedback.success.base,
+    warning: context.theme.text.feedback.warning.base,
   })
   const part = (messageID) => {
     const found = findMessage(messageID)
@@ -135,11 +136,13 @@ export function adapt(context) {
     },
     slots: {
       register(registration) {
-        const paths = { session_prompt_right: "session.composer.right", session_prompt_footer: "prompt.footer" }
+        // After the whole footer rather than appended inside it: badges from other
+        // plugins then sit to the left and cannot move the buttons.
+        const placements = { session_prompt_right: { append: "session.composer.right" }, session_prompt_footer: { after: "prompt.footer" } }
         for (const [name, render] of Object.entries(registration.slots)) {
-          const path = paths[name]
-          if (!path) throw new Error(`V2 has no mapping for slot ${name}`)
-          disposals.push(context.ui.slot({ append: path, render: (input) => render(undefined, { get session_id() { return input.sessionID } }) }))
+          const placement = placements[name]
+          if (!placement) throw new Error(`V2 has no mapping for slot ${name}`)
+          disposals.push(context.ui.slot({ ...placement, render: (input) => render(undefined, { get session_id() { return input.sessionID } }) }))
         }
       },
     },

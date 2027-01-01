@@ -2,9 +2,9 @@
 import type { TuiPlugin, TuiPluginApi } from "@opencode-ai/plugin/tui"
 import { RGBA, type KeyEvent, type MarkdownRenderable, type Renderable } from "@opentui/core"
 import { createBindingLookup } from "@opentui/keymap/extras"
-import { useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { answerFrom, finalAnswer, inReading, isAnswerText, resumes, type PartRef } from "./answer"
+import { Controls } from "./controls"
 import { follower } from "./follow"
 import { pieces } from "./language"
 import { notifyReadAloud } from "./agentview"
@@ -44,8 +44,6 @@ const defaultKeybinds = {
 }
 
 const SLOTS = { right: "session_prompt_right", footer: "session_prompt_footer" } as const
-
-const COMPACT_BELOW = 80
 
 const KV_RATE = "speech_speed"
 const DEFAULT_RATE = 1.7
@@ -507,6 +505,7 @@ const tui = (async (api, options) => {
                 api={api}
                 status={status()}
                 rate={rate()}
+                step={STEP}
                 onToggle={() => void exclusive(step)}
                 onSpeed={(delta) => void speed(delta)}
                 onStop={rewind}
@@ -528,56 +527,6 @@ const tui = (async (api, options) => {
     clearPrepared()
   })
 }) satisfies TuiPlugin
-
-/** Columns the footer controls occupy, so other footer badges can leave them room. */
-function footerReserved() {
-  const key = Symbol.for("opencode.footer.reserved")
-  const store = globalThis as unknown as Record<symbol, ReturnType<typeof createSignal<number>>>
-  return (store[key] ??= createSignal(0))
-}
-
-function Controls(props: {
-  api: TuiPluginApi
-  status: Status
-  rate: number
-  onToggle: () => void
-  onSpeed: (delta: number) => void
-  onStop: () => void
-}) {
-  const theme = () => props.api.theme.current
-  const dimensions = useTerminalDimensions()
-  // The prompt row has no room to spare on a narrow terminal, so only the
-  // essentials stay; the palette commands still cover the rest.
-  const full = () => dimensions().width >= COMPACT_BELOW
-  const toggle = () => (props.status === "playing" ? "pause" : props.status === "loading" ? "loading..." : "play")
-  const rate = () => props.rate.toFixed(2).replace(/0$/, "") + "x"
-  createEffect(() => {
-    const parts = full() ? [toggle(), "-", rate(), "+", "stop"] : [toggle(), rate()]
-    footerReserved()[1](parts.join(" ").length + 1)
-  })
-  onCleanup(() => footerReserved()[1](0))
-  return (
-    <box flexDirection="row" gap={1} flexShrink={0}>
-      <text fg={theme().accent} wrapMode="none" flexShrink={0} onMouseUp={props.onToggle}>
-        {toggle()}
-      </text>
-      <Show when={full()}>
-        <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={() => props.onSpeed(-STEP)}>
-          -
-        </text>
-      </Show>
-      <text fg={theme().text} wrapMode="none" flexShrink={0}>{rate()}</text>
-      <Show when={full()}>
-        <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={() => props.onSpeed(STEP)}>
-          +
-        </text>
-        <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={props.onStop}>
-          stop
-        </text>
-      </Show>
-    </box>
-  )
-}
 
 function routeSession(api: TuiPluginApi) {
   const route = api.route.current

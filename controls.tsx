@@ -23,7 +23,6 @@ export function Controls(props: {
   step: number
   onToggle: () => void
   onSpeed: (delta: number) => void
-  onStop: () => void
 }) {
   const theme = () => props.api.theme.current
   const dimensions = useTerminalDimensions()
@@ -34,7 +33,7 @@ export function Controls(props: {
     props.status === "playing" ? theme().success : props.status === "paused" ? theme().warning : theme().textMuted
   const rate = () => props.rate.toFixed(2).replace(/0$/, "") + "x"
   createEffect(() => {
-    const parts = full() ? [LABELS[props.status], "-", rate(), "+", "stop"] : [LABELS[props.status], rate()]
+    const parts = full() ? [LABELS[props.status], "-", rate(), "+"] : [LABELS[props.status], rate()]
     footerReserved()[1](parts.join(" ").length + 1)
   })
   onCleanup(() => footerReserved()[1](0))
@@ -59,9 +58,6 @@ export function Controls(props: {
       <Show when={full()}>
         <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={() => props.onSpeed(props.step)}>
           +
-        </text>
-        <text fg={theme().textMuted} wrapMode="none" flexShrink={0} onMouseUp={props.onStop}>
-          stop
         </text>
       </Show>
     </box>

@@ -16,7 +16,7 @@ const theme = {
 test("controls keep their position and change color with the state", async () => {
   const [status, setStatus] = createSignal<"loading" | "playing" | "paused">("loading")
   let toggles = 0
-  let stops = 0
+  const speeds: number[] = []
   const output = await testRender(
     () => (
       <box width="100%" flexDirection="row" justifyContent="space-between">
@@ -27,8 +27,7 @@ test("controls keep their position and change color with the state", async () =>
           rate={1.9}
           step={0.1}
           onToggle={() => toggles++}
-          onSpeed={() => {}}
-          onStop={() => stops++}
+          onSpeed={(delta) => speeds.push(delta)}
         />
       </box>
     ),
@@ -49,15 +48,16 @@ test("controls keep their position and change color with the state", async () =>
     const paused = await frame()
     expect(state().bg.toInts()).toEqual(theme.warning.toInts())
 
-    expect(playing).toContain("playing  - 1.9x + stop")
+    expect(playing).toContain("playing  - 1.9x +")
     for (const line of [loading, paused]) {
-      expect(line.indexOf("- 1.9x + stop")).toBe(playing.indexOf("- 1.9x + stop"))
+      expect(line.indexOf("- 1.9x +")).toBe(playing.indexOf("- 1.9x +"))
     }
     expect(paused.indexOf("paused")).toBe(playing.indexOf("playing"))
 
     await output.mockMouse.click(paused.indexOf("paused"), 0)
-    await output.mockMouse.click(paused.indexOf("stop"), 0)
-    expect([toggles, stops]).toEqual([1, 1])
+    await output.mockMouse.click(paused.indexOf("+"), 0)
+    expect(paused).not.toContain("stop")
+    expect([toggles, speeds]).toEqual([1, [0.1]])
   } finally {
     output.renderer.destroy()
   }
